@@ -1,0 +1,183 @@
+document.addEventListener('DOMContentLoaded', () => {
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+
+    const BASE_URL = 'http://localhost:3000'; // Replace with your backend URL when deployed
+
+    const sections = {
+        home: document.getElementById('home-section'),
+        testList: document.getElementById('test-list-section'),
+        quizPlayer: document.getElementById('quiz-player-section'),
+        result: document.getElementById('result-section'),
+    };
+
+    let currentQuestionIndex = 0;
+    let userAnswers = [];
+    let currentTest = null;
+    let timerInterval = null;
+
+    function showSection(sectionId) {
+        Object.values(sections).forEach(section => section.classList.remove('active'));
+        sections[sectionId].classList.add('active');
+    }
+
+    async function loadCourses() {
+        try {
+            const response = await fetch(`${BASE_URL}/api/courses`);
+            const courses = await response.json();
+            const container = document.getElementById('courses-container');
+            container.innerHTML = '';
+            courses.forEach(course => {
+                const courseCard = document.createElement('div');
+                courseCard.className = 'card';
+                courseCard.innerHTML = `
+                    <h3>${course.name}</h3>
+                    <button class="btn" data-course-id="${course.id}">View Tests</button>
+                    <button class="btn btn-secondary" data-course-id-purchase="${course.id}">Purchase Series</button>
+                `;
+                container.appendChild(courseCard);
+            });
+        } catch (error) {
+            console.error('Failed to load courses:', error);
+        }
+    }
+
+    async function loadTests(courseId, courseName) {
+        try {
+            document.getElementById('course-title').textContent = `${courseName} Tests`;
+            const response = await fetch(`${BASE_URL}/api/tests/${courseId}`);
+            const tests = await response.json();
+            const container = document.getElementById('test-list-container');
+            container.innerHTML = '';
+            tests.forEach(test => {
+                const testCard = document.createElement('div');
+                testCard.className = 'card';
+                testCard.innerHTML = `
+                    <h3>${test.title}</h3>
+                    <p>${test.description}</p>
+                    <p>Questions: ${test.questionCount} | Time: ${test.timeLimit} mins</p>
+                    <button class="btn start-test-btn" data-test-id="${test.id}">Start Test</button>
+                `;
+                container.appendChild(testCard);
+            });
+            showSection('testList');
+        } catch (error) {
+            console.error('Failed to load tests:', error);
+        }
+    }
+
+    async function startTest(testId) {
+        try {
+            const response = await fetch(`${BASE_URL}/api/quiz/${testId}`);
+            currentTest = await response.json();
+            currentQuestionIndex = 0;
+            userAnswers = new Array(currentTest.questions.length).fill(null);
+            document.getElementById('quiz-title').textContent = currentTest.title;
+            startTimer(currentTest.timeLimit);
+            loadQuestion();
+            showSection('quizPlayer');
+        } catch (error) {
+            console.error('Failed to start test:', error);
+        }
+    }
+
+    function loadQuestion() {
+        const question = currentTest.questions[currentQuestionIndex];
+        document.getElementById('question-text').textContent = question.text;
+        const optionsContainer = document.getElementById('options-container');
+        optionsContainer.innerHTML = '';
+        question.options.forEach((option, index) => {
+            const optionEl = document.createElement('div');
+            optionEl.className = 'option';
+            optionEl.textContent = option;
+            optionEl.dataset.index = index;
+            if (userAnswers[currentQuestionIndex] === index) {
+                optionEl.classList.add('selected');
+            }
+            optionsContainer.appendChild(optionEl);
+        });
+
+        document.getElementById('next-btn').textContent =
+            currentQuestionIndex === currentTest.questions.length - 1 ? 'Submit' : 'Next';
+    }
+    
+    function submitTest() {
+        clearInterval(timerInterval);
+        // In a real app, send userAnswers to the backend to calculate score
+        let score = 0;
+        userAnswers.forEach((answer, index) => {
+            if (answer === currentTest.questions[index].correctAnswer) {
+                score++;
+            }
+        });
+        
+        const totalQuestions = currentTest.questions.length;
+        document.getElementById('total-score').textContent = score;
+        document.getElementById('correct-answers').textContent = score;
+        document.getElementById('incorrect-answers').textContent = totalQuestions - score;
+        document.getElementById('percentage').textContent = ((score / totalQuestions) * 100).toFixed(2);
+        
+        showSection('result');
+    }
+
+    function startTimer(minutes) {
+        let seconds = minutes * 60;
+        const timerEl = document.getElementById('timer');
+        timerInterval = setInterval(() => {
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            timerEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            if (seconds-- <= 0) {
+                clearInterval(timerInterval);
+                submitTest();
+            }
+        }, 1000);
+    }
+
+    // Event Listeners
+    document.getElementById('courses-container').addEventListener('click', e => {
+        if (e.target.dataset.courseId) {
+            const courseId = e.target.dataset.courseId;
+            const courseName = e.target.closest('.card').querySelector('h3').textContent;
+            loadTests(courseId, courseName);
+        }
+        if (e.target.dataset.courseIdPurchase) {
+            // Placeholder for payment logic
+            alert('Payment Gateway Integration goes here!');
+        }
+    });
+
+    document.getElementById('test-list-container').addEventListener('click', e => {
+        if (e.target.classList.contains('start-test-btn')) {
+            startTest(e.target.dataset.testId);
+        }
+    });
+
+    document.getElementById('options-container').addEventListener('click', e => {
+        if (e.target.classList.contains('option')) {
+            userAnswers[currentQuestionIndex] = parseInt(e.target.dataset.index);
+            document.querySelectorAll('.option').forEach(el => el.classList.remove('selected'));
+            e.target.classList.add('selected');
+        }
+    });
+    
+    document.getElementById('next-btn').addEventListener('click', () => {
+        if (currentQuestionIndex < currentTest.questions.length - 1) {
+            currentQuestionIndex++;
+            loadQuestion();
+        } else {
+            submitTest();
+        }
+    });
+
+    document.querySelectorAll('.back-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            showSection('home');
+            loadCourses();
+        });
+    });
+
+    // Initial Load
+    loadCourses();
+    showSection('home');
+});
